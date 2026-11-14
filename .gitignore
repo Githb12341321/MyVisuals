@@ -1,0 +1,22 @@
+# Gradle
+.gradle/
+build/
+
+# Minecraft Fabric Run directory
+run/
+
+# IDE / Editors
+.idea/
+*.iml
+.vscode/
+*.ipr
+*.iws
+
+# Backups & Archives
+*.zip
+*.tar.gz
+
+# OS files
+.DS_Store
+Thumbs.db
+Desktop.ini

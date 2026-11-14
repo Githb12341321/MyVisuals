@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "id": "my-visuals",
+  "version": "${version}",
+  "name": "My Visuals",
+  "description": "Custom visuals mod for Minecraft",
+  "authors": [
+    "Admin"
+  ],
+  "contact": {},
+  "license": "MIT",
+  "icon": "assets/myvisuals/icon.png",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "com.myvisuals.MyVisualsClient"
+    ]
+  },
+  "mixins": [
+    "myvisuals.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "~1.21.11",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}
