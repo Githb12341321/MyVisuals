@@ -120,13 +120,13 @@ public class MenuScreen extends Screen {
         GlassRenderer.drawGlassPill(context, wpBtnX, wpBtnY, wpBtnW, wpBtnH, wpHover ? 0x551E3862 : 0x30122036, wpHover ? 0xA000E5FF : 0x3500E5FF);
         CustomFont.BOLD.drawCenteredString(context, "◈ Метки", wpBtnX + wpBtnW / 2.0f, wpBtnY + 4, wpHover ? 0xFF00E5FF : 0xFFCBD5E1);
 
-        // Кнопка быстрого открытия GIF-библиотеки [ 🎬 Гифки ]
+        // Кнопка быстрого открытия GIF-библиотеки [ ✦ Гифки ]
         int gifBtnX = wpBtnX + wpBtnW + 8;
         int gifBtnW = 68;
         int gifBtnH = 18;
         boolean gifHover = mouseX >= gifBtnX && mouseX <= gifBtnX + gifBtnW && mouseY >= wpBtnY && mouseY <= wpBtnY + gifBtnH;
         GlassRenderer.drawGlassPill(context, gifBtnX, wpBtnY, gifBtnW, gifBtnH, gifHover ? 0x552D1E50 : 0x301D1434, gifHover ? 0xA0B388FF : 0x35B388FF);
-        CustomFont.BOLD.drawCenteredString(context, "🎬 Гифки", gifBtnX + gifBtnW / 2.0f, wpBtnY + 4, gifHover ? 0xFFB388FF : 0xFFCBD5E1);
+        CustomFont.BOLD.drawCenteredString(context, "✦ Гифки", gifBtnX + gifBtnW / 2.0f, wpBtnY + 4, gifHover ? 0xFFB388FF : 0xFFCBD5E1);
 
         // Фон для поисковой строки
         int searchW = 120;
@@ -428,16 +428,24 @@ public class MenuScreen extends Screen {
         int chipX = menuX + 10;
         int chipY = footerY + 5;
 
-        chipX += drawKeyHint(context, "ЛКМ", "Вкл/Выкл", chipX, chipY);
-        chipX += drawKeyHint(context, "ПКМ/⚙", "Настройки", chipX, chipY);
-        chipX += drawKeyHint(context, "Бинд", "Назначить", chipX, chipY);
-        chipX += drawKeyHint(context, "RSHIFT", "Закрыть", chipX, chipY);
-
         long totalActive = ModuleManager.getInstance().getModules().stream().filter(Module::isEnabled).count();
+        String activeStr = "§7Всего активно: §b" + totalActive;
+        int activeW = CustomFont.SMALL.getStringWidth(activeStr) + 8;
+        int activeX = menuX + menuWidth - activeW - 10;
+
+        chipX += drawKeyHint(context, "ЛКМ", "Вкл", chipX, chipY);
+        chipX += drawKeyHint(context, "ПКМ", "Опции", chipX, chipY);
+        if (chipX + 65 < activeX) {
+            chipX += drawKeyHint(context, "Бинд", "Кнопка", chipX, chipY);
+        }
+        if (chipX + 80 < activeX) {
+            chipX += drawKeyHint(context, "RSHIFT", "Закрыть", chipX, chipY);
+        }
+
         CustomFont.SMALL.drawString(
                 context,
-                "§7Всего активно: §b" + totalActive,
-                menuX + menuWidth - 110,
+                activeStr,
+                activeX,
                 footerY + 8,
                 0xFF94A3B8
         );

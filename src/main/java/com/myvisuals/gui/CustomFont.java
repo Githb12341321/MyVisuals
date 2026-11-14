@@ -240,17 +240,14 @@ public class CustomFont {
                 g.fill(bolt);
             }
             case '❖' -> {
-                // Иконка категории HUD: современный дашборд / стеклянные карточки
-                float cardW = r * 0.75f;
-                float cardH = r * 1.55f;
-                float cr = Math.max(2.0f, r * 0.22f);
-
-                RoundRectangle2D.Float c1 = new RoundRectangle2D.Float(cx - r * 0.95f, cy - cardH / 2.0f, cardW, cardH, cr, cr);
-                RoundRectangle2D.Float c2 = new RoundRectangle2D.Float(cx + r * 0.2f, cy - cardH / 2.0f, cardW, cardH, cr, cr);
-
-                g.fill(c1);
-                g.setStroke(new BasicStroke(Math.max(1.2f, r * 0.2f)));
-                g.draw(c2);
+                // Элегантный сияющий ромб / кристал категории Рендер
+                Path2D.Float gem = new Path2D.Float();
+                gem.moveTo(cx, cy - r * 1.1f);
+                gem.lineTo(cx + r * 0.95f, cy);
+                gem.lineTo(cx, cy + r * 1.1f);
+                gem.lineTo(cx - r * 0.95f, cy);
+                gem.closePath();
+                g.fill(gem);
             }
             case '⚙' -> {
                 // Прецизионная шестеренка настроек с 6 зубьями
