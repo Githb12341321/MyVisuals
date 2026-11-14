@@ -1,5 +1,6 @@
 package com.myvisuals.render;
 
+import com.myvisuals.gui.FastShapes;
 import com.myvisuals.gui.GlassRenderer;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
@@ -84,7 +85,21 @@ public class Render2D {
         float dist = (float) Math.hypot(dx, dy);
         if (dist <= 0.001f) return;
 
-        int steps = (int) Math.ceil(dist);
+        // Быстрый путь для горизонтальных и вертикальных линий (99% случаев)
+        if (Math.abs(dy) < 0.001f) {
+            float minX = Math.min(x1, x2);
+            float maxX = Math.max(x1, x2);
+            drawRect(context, minX, y1 - thickness / 2.0f, maxX - minX, thickness, color);
+            return;
+        }
+        if (Math.abs(dx) < 0.001f) {
+            float minY = Math.min(y1, y2);
+            float maxY = Math.max(y1, y2);
+            drawRect(context, x1 - thickness / 2.0f, minY, thickness, maxY - minY, color);
+            return;
+        }
+
+        int steps = Math.min(128, (int) Math.ceil(dist));
         float stepX = dx / steps;
         float stepY = dy / steps;
         float halfThick = Math.max(0.5f, thickness / 2.0f);
@@ -121,67 +136,23 @@ public class Render2D {
     }
 
     // ==========================================
-    // 🔘 СКРУГЛЕННЫЕ ФИГУРЫ И КРУГИ (ANTIALIASING)
+    // 🔘 СКРУГЛЕННЫЕ ФИГУРЫ И КРУГИ (FASTSHAPES GPU)
     // ==========================================
 
     public static void drawRoundedRect(DrawContext context, float x, float y, float width, float height, float radius, int color) {
-        GlassRenderer.drawRoundedRect(context, (int) Math.round(x), (int) Math.round(y), (int) Math.round(width), (int) Math.round(height), (int) Math.round(radius), color);
+        FastShapes.drawRoundedRect(context, (int) Math.round(x), (int) Math.round(y), (int) Math.round(width), (int) Math.round(height), (int) Math.round(radius), color);
     }
 
     public static void drawRoundedOutline(DrawContext context, float x, float y, float width, float height, float radius, float lineWidth, int color) {
-        if (width <= 0 || height <= 0) return;
-        int r = (int) Math.round(radius);
-        int lw = Math.max(1, (int) Math.round(lineWidth));
-
-        // Внешнее скругление
-        drawRoundedRect(context, x, y, width, height, r, color);
-        // Внутренняя вырезка обратным цветом или наложением контуров
-        if (width > lw * 2 && height > lw * 2) {
-            int innerR = Math.max(0, r - lw);
-            drawRoundedRect(context, x + lw, y + lw, width - lw * 2, height - lw * 2, innerR, 0x00000000);
-        }
+        FastShapes.drawRoundedOutline(context, (int) Math.round(x), (int) Math.round(y), (int) Math.round(width), (int) Math.round(height), (int) Math.round(radius), color, color);
     }
 
     public static void drawCircle(DrawContext context, float centerX, float centerY, float radius, int color) {
-        if (radius <= 0) return;
-        int r = (int) Math.ceil(radius);
-        int cx = (int) Math.round(centerX);
-        int cy = (int) Math.round(centerY);
-
-        for (int y = -r; y <= r; y++) {
-            float distY = (float) Math.sqrt(Math.max(0, radius * radius - y * y));
-            int dx = (int) Math.floor(distY);
-            float frac = distY - dx;
-
-            if (dx > 0) {
-                context.fill(cx - dx, cy + y, cx + dx + 1, cy + y + 1, color);
-            }
-            int edgeColor = modifyAlpha(color, frac);
-            context.fill(cx - dx - 1, cy + y, cx - dx, cy + y + 1, edgeColor);
-            context.fill(cx + dx + 1, cy + y, cx + dx + 2, cy + y + 1, edgeColor);
-        }
+        FastShapes.drawCircle(context, centerX, centerY, radius, color);
     }
 
     public static void drawCircleOutline(DrawContext context, float centerX, float centerY, float radius, float lineWidth, int color) {
-        if (radius <= 0 || lineWidth <= 0) return;
-        float rOut = radius + lineWidth / 2.0f;
-        float rIn = Math.max(0, radius - lineWidth / 2.0f);
-        int maxR = (int) Math.ceil(rOut);
-        int cx = (int) Math.round(centerX);
-        int cy = (int) Math.round(centerY);
-
-        for (int y = -maxR; y <= maxR; y++) {
-            for (int x = -maxR; x <= maxR; x++) {
-                float distSq = x * x + y * y;
-                if (distSq <= rOut * rOut && distSq >= rIn * rIn) {
-                    float dist = (float) Math.sqrt(distSq);
-                    float edgeOut = rOut - dist;
-                    float edgeIn = dist - rIn;
-                    float factor = Math.clamp(Math.min(edgeOut, edgeIn), 0.0f, 1.0f);
-                    context.fill(cx + x, cy + y, cx + x + 1, cy + y + 1, modifyAlpha(color, factor));
-                }
-            }
-        }
+        FastShapes.drawCircleOutline(context, centerX, centerY, radius, color);
     }
 
     public static void drawArc(DrawContext context, float cx, float cy, float radius, float startAngle, float endAngle, float lineWidth, int color) {
@@ -218,62 +189,35 @@ public class Render2D {
         if (vertical) {
             context.fillGradient((int) x, (int) y, (int) (x + width), (int) (y + height), startColor, endColor);
         } else {
-            int steps = Math.max(1, (int) width);
+            // Оптимизация: интерполяция полосами вместо 1-пиксельных вызовов
+            int steps = Math.min(32, Math.max(1, (int) (width / 2)));
+            float stepW = width / steps;
             for (int i = 0; i < steps; i++) {
-                float t = (float) i / steps;
-                int c = lerpColor(startColor, endColor, t);
-                context.fill((int) (x + i), (int) y, (int) (x + i + 1), (int) (y + height), c);
+                float t1 = (float) i / steps;
+                float t2 = (float) (i + 1) / steps;
+                int c1 = lerpColor(startColor, endColor, t1);
+                int c2 = lerpColor(startColor, endColor, t2);
+                int midColor = lerpColor(c1, c2, 0.5f);
+                float rx = x + i * stepW;
+                context.fill((int) rx, (int) y, (int) Math.ceil(rx + stepW), (int) (y + height), midColor);
             }
         }
     }
 
     public static void drawGradientRoundedRect(DrawContext context, float x, float y, float width, float height, float radius, int startColor, int endColor, boolean vertical) {
-        if (width <= 0 || height <= 0) return;
-        int r = (int) Math.round(radius);
-        int h = (int) height;
-
-        for (int i = 0; i < h; i++) {
-            float t = (float) i / Math.max(1, h - 1);
-            int rowColor = vertical ? lerpColor(startColor, endColor, t) : startColor;
-            float rowCut = 0;
-
-            if (i < r) {
-                float dy = r - i;
-                rowCut = r - (float) Math.sqrt(Math.max(0, r * r - dy * dy));
-            } else if (i >= h - r) {
-                float dy = (i - (h - r) + 1);
-                rowCut = r - (float) Math.sqrt(Math.max(0, r * r - dy * dy));
-            }
-
-            int rowX = (int) (x + rowCut);
-            int rowW = (int) (width - rowCut * 2);
-            if (rowW > 0) {
-                if (!vertical) {
-                    drawGradientRect(context, rowX, y + i, rowW, 1, startColor, endColor, false);
-                } else {
-                    context.fill(rowX, (int) (y + i), rowX + rowW, (int) (y + i + 1), rowColor);
-                }
-            }
+        if (vertical) {
+            FastShapes.drawRoundedGradientRect(context, (int) Math.round(x), (int) Math.round(y), (int) Math.round(width), (int) Math.round(height), (int) Math.round(radius), startColor, endColor);
+        } else {
+            FastShapes.drawRoundedRect(context, (int) Math.round(x), (int) Math.round(y), (int) Math.round(width), (int) Math.round(height), (int) Math.round(radius), startColor);
         }
     }
 
     public static void drawDropShadow(DrawContext context, float x, float y, float width, float height, float radius, float blur, int shadowColor) {
-        int layers = Math.max(1, (int) blur);
-        for (int i = layers; i >= 1; i--) {
-            float spread = i * 1.5f;
-            float alphaFactor = (1.0f - (float) i / (layers + 1)) * 0.35f;
-            int c = modifyAlpha(shadowColor, alphaFactor);
-            drawRoundedRect(context, x - spread, y - spread * 0.7f, width + spread * 2, height + spread * 1.7f, radius + spread * 0.6f, c);
-        }
+        FastShapes.drawDropShadow(context, (int) Math.round(x), (int) Math.round(y), (int) Math.round(width), (int) Math.round(height), (int) Math.round(radius), blur, shadowColor);
     }
 
     public static void drawGlow(DrawContext context, float x, float y, float width, float height, float radius, int glowColor, float intensity) {
-        int steps = 5;
-        for (int i = steps; i >= 1; i--) {
-            float spread = i * 2.0f;
-            float factor = (1.0f - (float) i / (steps + 1)) * Math.clamp(intensity, 0.05f, 1.0f) * 0.28f;
-            drawRoundedRect(context, x - spread, y - spread, width + spread * 2, height + spread * 2, radius + spread * 0.5f, modifyAlpha(glowColor, factor));
-        }
+        FastShapes.drawGlow(context, (int) Math.round(x), (int) Math.round(y), (int) Math.round(width), (int) Math.round(height), (int) Math.round(radius), glowColor, intensity);
     }
 
     public static void drawGlassCard(DrawContext context, float x, float y, float width, float height, float radius, int fillColor, int borderColor) {

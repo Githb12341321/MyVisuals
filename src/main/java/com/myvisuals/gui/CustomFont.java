@@ -53,6 +53,8 @@ public class CustomFont {
                 try (java.io.InputStream stream = rawStream) {
                     baseFont = Font.createFont(Font.TRUETYPE_FONT, stream);
                     GraphicsEnvironment.getLocalGraphicsEnvironment().registerFont(baseFont);
+                } catch (Exception ex) {
+                    ex.printStackTrace();
                 }
             }
 

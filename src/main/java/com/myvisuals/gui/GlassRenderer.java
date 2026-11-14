@@ -58,166 +58,24 @@ public class GlassRenderer {
     }
 
     /**
-     * Скругленный прямоугольник со сглаживанием краев (Antialiasing)
+     * Скругленный прямоугольник со 100% субпиксельным сглаживанием без ступеней и пикселей (FastShapes GPU).
      */
     public static void drawRoundedRect(DrawContext context, int x, int y, int width, int height, int radius, int color) {
-        if (width <= 0 || height <= 0) return;
-        radius = Math.min(radius, Math.min(width / 2, height / 2));
-        if (radius <= 0) {
-            context.fill(x, y, x + width, y + height, color);
-            return;
-        }
-
-        // Верхние скругления с субпиксельным антиалиасингом
-        for (int i = 0; i < radius; i++) {
-            float dy = (radius - 0.5f) - i;
-            float exactCut = radius - (float) Math.sqrt(Math.max(0, radius * radius - dy * dy));
-            int cut = (int) Math.floor(exactCut);
-            float frac = 1.0f - (exactCut - cut);
-
-            int fillX = x + cut + 1;
-            int fillW = width - (cut + 1) * 2;
-            if (fillW > 0) {
-                context.fill(fillX, y + i, fillX + fillW, y + i + 1, color);
-            }
-            int edgeColor = modifyAlpha(color, frac);
-            context.fill(x + cut, y + i, x + cut + 1, y + i + 1, edgeColor);
-            context.fill(x + width - cut - 1, y + i, x + width - cut, y + i + 1, edgeColor);
-        }
-
-        // Центральная часть
-        if (height > radius * 2) {
-            context.fill(x, y + radius, x + width, y + height - radius, color);
-        }
-
-        // Нижние скругления с субпиксельным антиалиасингом
-        for (int i = 0; i < radius; i++) {
-            float dy = (radius - 0.5f) - (radius - 1 - i);
-            float exactCut = radius - (float) Math.sqrt(Math.max(0, radius * radius - dy * dy));
-            int cut = (int) Math.floor(exactCut);
-            float frac = 1.0f - (exactCut - cut);
-
-            int rowY = y + height - radius + i;
-            int fillX = x + cut + 1;
-            int fillW = width - (cut + 1) * 2;
-            if (fillW > 0) {
-                context.fill(fillX, rowY, fillX + fillW, rowY + 1, color);
-            }
-            int edgeColor = modifyAlpha(color, frac);
-            context.fill(x + cut, rowY, x + cut + 1, rowY + 1, edgeColor);
-            context.fill(x + width - cut - 1, rowY, x + width - cut, rowY + 1, edgeColor);
-        }
+        FastShapes.drawRoundedRect(context, x, y, width, height, radius, color);
     }
 
     /**
-     * Скругленный прямоугольник с вертикальным градиентом и субпиксельным сглаживанием
+     * Скругленный прямоугольник с вертикальным градиентом без единого микролага (FastShapes GPU).
      */
     public static void drawRoundedGradientRect(DrawContext context, int x, int y, int width, int height, int radius, int colorTop, int colorBottom) {
-        if (width <= 0 || height <= 0) return;
-        radius = Math.min(radius, Math.min(width / 2, height / 2));
-        if (radius <= 0) {
-            context.fillGradient(x, y, x + width, y + height, colorTop, colorBottom);
-            return;
-        }
-
-        for (int i = 0; i < radius; i++) {
-            float dy = (radius - 0.5f) - i;
-            float exactCut = radius - (float) Math.sqrt(Math.max(0, radius * radius - dy * dy));
-            int cut = (int) Math.floor(exactCut);
-            float frac = 1.0f - (exactCut - cut);
-
-            float t = (float) i / height;
-            int rowColor = lerpColor(colorTop, colorBottom, t);
-
-            int fillX = x + cut + 1;
-            int fillW = width - (cut + 1) * 2;
-            if (fillW > 0) {
-                context.fill(fillX, y + i, fillX + fillW, y + i + 1, rowColor);
-            }
-            int edgeColor = modifyAlpha(rowColor, frac);
-            context.fill(x + cut, y + i, x + cut + 1, y + i + 1, edgeColor);
-            context.fill(x + width - cut - 1, y + i, x + width - cut, y + i + 1, edgeColor);
-        }
-
-        if (height > radius * 2) {
-            float tTop = (float) radius / height;
-            float tBottom = (float) (height - radius) / height;
-            int midTop = lerpColor(colorTop, colorBottom, tTop);
-            int midBottom = lerpColor(colorTop, colorBottom, tBottom);
-            context.fillGradient(x, y + radius, x + width, y + height - radius, midTop, midBottom);
-        }
-
-        for (int i = 0; i < radius; i++) {
-            float dy = (radius - 0.5f) - (radius - 1 - i);
-            float exactCut = radius - (float) Math.sqrt(Math.max(0, radius * radius - dy * dy));
-            int cut = (int) Math.floor(exactCut);
-            float frac = 1.0f - (exactCut - cut);
-
-            int rowY = y + height - radius + i;
-            float t = (float) (height - radius + i) / height;
-            int rowColor = lerpColor(colorTop, colorBottom, t);
-
-            int fillX = x + cut + 1;
-            int fillW = width - (cut + 1) * 2;
-            if (fillW > 0) {
-                context.fill(fillX, rowY, fillX + fillW, rowY + 1, rowColor);
-            }
-            int edgeColor = modifyAlpha(rowColor, frac);
-            context.fill(x + cut, rowY, x + cut + 1, rowY + 1, edgeColor);
-            context.fill(x + width - cut - 1, rowY, x + width - cut, rowY + 1, edgeColor);
-        }
+        FastShapes.drawRoundedGradientRect(context, x, y, width, height, radius, colorTop, colorBottom);
     }
 
     /**
-     * Стеклянная фаска/окантовка со сглаживанием без ступеней и дыр
+     * Стеклянная фаска/окантовка со сглаживанием без ступеней, дыр и мусорных пикселей (FastShapes GPU).
      */
     public static void drawRoundedOutline(DrawContext context, int x, int y, int width, int height, int radius, int colorTop, int colorBottom) {
-        if (width <= 0 || height <= 0) return;
-        radius = Math.min(radius, Math.min(width / 2, height / 2));
-        if (radius <= 0) {
-            context.fill(x, y, x + width, y + 1, colorTop);
-            context.fill(x, y + height - 1, x + width, y + height, colorBottom);
-            context.fillGradient(x, y + 1, x + 1, y + height - 1, colorTop, colorBottom);
-            context.fillGradient(x + width - 1, y + 1, x + width, y + height - 1, colorTop, colorBottom);
-            return;
-        }
-
-        context.fill(x + radius, y, x + width - radius, y + 1, colorTop);
-        context.fill(x + radius, y + height - 1, x + width - radius, y + height, colorBottom);
-
-        if (height > radius * 2) {
-            float tTop = (float) radius / height;
-            float tBottom = (float) (height - radius) / height;
-            int midTop = lerpColor(colorTop, colorBottom, tTop);
-            int midBottom = lerpColor(colorTop, colorBottom, tBottom);
-            context.fillGradient(x, y + radius, x + 1, y + height - radius, midTop, midBottom);
-            context.fillGradient(x + width - 1, y + radius, x + width, y + height - radius, midTop, midBottom);
-        }
-
-        for (int i = 0; i < radius; i++) {
-            float dy = (radius - 0.5f) - i;
-            float exactCut = radius - (float) Math.sqrt(Math.max(0, radius * radius - dy * dy));
-            int cut = (int) Math.floor(exactCut);
-            float frac = 1.0f - (exactCut - cut);
-
-            float tTop = (float) i / height;
-            int cTop = lerpColor(colorTop, colorBottom, tTop);
-
-            context.fill(x + cut, y + i, x + cut + 1, y + i + 1, modifyAlpha(cTop, frac));
-            context.fill(x + width - cut - 1, y + i, x + width - cut, y + i + 1, modifyAlpha(cTop, frac));
-
-            float bDy = (radius - 0.5f) - (radius - 1 - i);
-            float bExactCut = radius - (float) Math.sqrt(Math.max(0, radius * radius - bDy * bDy));
-            int bCut = (int) Math.floor(bExactCut);
-            float bFrac = 1.0f - (bExactCut - bCut);
-
-            int rowY = y + height - radius + i;
-            float tBottom = (float) (height - radius + i) / height;
-            int cBottom = lerpColor(colorTop, colorBottom, tBottom);
-
-            context.fill(x + bCut, rowY, x + bCut + 1, rowY + 1, modifyAlpha(cBottom, bFrac));
-            context.fill(x + width - bCut - 1, rowY, x + width - bCut, rowY + 1, modifyAlpha(cBottom, bFrac));
-        }
+        FastShapes.drawRoundedOutline(context, x, y, width, height, radius, colorTop, colorBottom);
     }
 
     /**
@@ -294,9 +152,11 @@ public class GlassRenderer {
         ReGlassBridge.renderPill(context, x, y, width, height, radius);
 
         drawRoundedRect(context, x, y, width, height, radius, bgColor);
-        // Верхний микро-блик
-        context.fill(x + radius, y + 1, x + width - radius, y + 2, 0x38FFFFFF);
-        drawRoundedOutline(context, x, y, width, height, radius, borderColor, modifyAlpha(borderColor, 0.30f));
+        // Верхний микро-блик (только на достаточной ширине)
+        if (width > radius * 2 + 2) {
+            context.fill(x + radius + 1, y + 1, x + width - radius - 1, y + 2, 0x30FFFFFF);
+        }
+        drawRoundedOutline(context, x, y, width, height, radius, borderColor, modifyAlpha(borderColor, 0.40f));
     }
 
     /**
