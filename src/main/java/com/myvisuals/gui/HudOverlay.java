@@ -32,7 +32,9 @@ import org.lwjgl.glfw.GLFW;
 
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -50,6 +52,29 @@ public class HudOverlay {
     private static LivingEntity lastTarget = null;
     private static long lastTargetTime = 0;
     private static float animatedHealth = 20.0f;
+
+    // Кэш для Watermark
+    private static String cachedSubInfo = "";
+    private static int cachedSubWidth = 0;
+    private static long lastWatermarkUpdate = 0;
+
+    // Кэш для ArrayList
+    public record ArrayListItem(Module mod, String title, String cat, int titleW, int catW, int itemW) {}
+    private static List<ArrayListItem> cachedArrayList = Collections.emptyList();
+    private static long lastArrayListUpdate = 0;
+    private static int lastArrayListHash = 0;
+    private static int cachedMaxItemW = 0;
+
+    // Кэш для TargetHUD доната
+    private static LivingEntity lastTargetRankEntity = null;
+    private static String cachedDonateRank = "Игрок";
+    private static long lastRankCheckTime = 0;
+
+    // Кэш для Keybinds
+    public record KeybindEntry(String name, String keyStr, boolean enabled, int keyWidth) {}
+    private static List<KeybindEntry> cachedKeybindEntries = Collections.emptyList();
+    private static long lastKeybindsUpdate = 0;
+    private static int lastKeybindsHash = 0;
 
     public static void init() {
         HudPositionManager.getInstance().load();
@@ -118,44 +143,51 @@ public class HudOverlay {
         int height = wmMod != null ? wmMod.getHudHeight().getValue().intValue() : 22;
         int radius = height / 2;
 
-        StringBuilder sb = new StringBuilder();
+        if (time - lastWatermarkUpdate > 250 || cachedSubInfo.isEmpty()) {
+            StringBuilder sb = new StringBuilder();
 
-        // Сервер FunTime
-        String server = "FunTime";
-        if (client.getCurrentServerEntry() != null) {
-            String addr = client.getCurrentServerEntry().address.toLowerCase();
-            if (addr.contains("funtime") || addr.contains("ft")) {
-                server = "FunTime";
+            // Сервер FunTime
+            String server = "FunTime";
+            if (client.getCurrentServerEntry() != null) {
+                String addr = client.getCurrentServerEntry().address.toLowerCase();
+                if (addr.contains("funtime") || addr.contains("ft")) {
+                    server = "FunTime";
+                } else {
+                    server = client.getCurrentServerEntry().name;
+                }
+            }
+            sb.append("§b").append(server);
+
+            // Пинг игрока
+            int ping = 0;
+            if (client.player != null && client.getNetworkHandler() != null) {
+                PlayerListEntry myEntry = client.getNetworkHandler().getPlayerListEntry(client.player.getUuid());
+                if (myEntry != null) {
+                    ping = myEntry.getLatency();
+                }
+            }
+            if (ping > 0) {
+                sb.append(" §8| §f").append(ping).append("ms");
+            }
+
+            if (wmMod != null) {
+                if (wmMod.getShowFps().getValue()) {
+                    sb.append(" §8| §f").append(client.getCurrentFps()).append(" §7FPS");
+                }
+                if (wmMod.getShowTime().getValue()) {
+                    sb.append(" §8| §b⏱ §f").append(LocalTime.now().format(TIME_FORMATTER));
+                }
             } else {
-                server = client.getCurrentServerEntry().name;
-            }
-        }
-        sb.append("§b").append(server);
-
-        // Пинг игрока
-        int ping = 0;
-        if (client.player != null && client.getNetworkHandler() != null) {
-            PlayerListEntry myEntry = client.getNetworkHandler().getPlayerListEntry(client.player.getUuid());
-            if (myEntry != null) {
-                ping = myEntry.getLatency();
-            }
-        }
-        if (ping > 0) {
-            sb.append(" §8| §f").append(ping).append("ms");
-        }
-
-        if (wmMod != null) {
-            if (wmMod.getShowFps().getValue()) {
                 sb.append(" §8| §f").append(client.getCurrentFps()).append(" §7FPS");
             }
-            if (wmMod.getShowTime().getValue()) {
-                sb.append(" §8| §b⏱ §f").append(LocalTime.now().format(TIME_FORMATTER));
-            }
-        } else {
-            sb.append(" §8| §f").append(client.getCurrentFps()).append(" §7FPS");
+
+            cachedSubInfo = sb.toString();
+            cachedSubWidth = CustomFont.SMALL.getStringWidth(cachedSubInfo);
+            lastWatermarkUpdate = time;
         }
 
-        String subInfo = sb.toString();
+        String subInfo = cachedSubInfo;
+        int subWidth = cachedSubWidth;
 
         int accentColor = theme.getAccent(time);
         int iconW = CustomFont.BOLD.getStringWidth("✦");
@@ -210,19 +242,52 @@ public class HudOverlay {
         }
 
         Theme theme = Theme.fromName(activeModulesMod.getColorMode().getValue());
+        boolean showCat = activeModulesMod.getShowCategory().getValue();
 
-        List<Module> active = ModuleManager.getInstance().getModules().stream()
-                .filter(Module::isEnabled)
-                .filter(m -> !m.getName().equalsIgnoreCase("ArrayList")
+        List<Module> allModules = ModuleManager.getInstance().getModules();
+        int currentHash = showCat ? 1 : 0;
+        for (int i = 0; i < allModules.size(); i++) {
+            Module m = allModules.get(i);
+            if (m.isEnabled()) {
+                currentHash = 31 * currentHash + m.getName().hashCode();
+            }
+        }
+
+        if (currentHash != lastArrayListHash || time - lastArrayListUpdate > 300 || cachedArrayList.isEmpty()) {
+            lastArrayListHash = currentHash;
+            lastArrayListUpdate = time;
+
+            List<Module> active = new ArrayList<>();
+            for (Module m : allModules) {
+                if (m.isEnabled()
+                        && !m.getName().equalsIgnoreCase("ArrayList")
                         && !m.getName().equalsIgnoreCase("ActiveModules")
                         && !m.getName().equalsIgnoreCase("Watermark")
                         && !m.getName().equalsIgnoreCase("TargetHUD")
                         && !m.getName().equalsIgnoreCase("Potions")
-                        && !m.getName().equalsIgnoreCase("Keybinds"))
-                .sorted(Comparator.comparingInt(m -> -CustomFont.REGULAR.getStringWidth(m.getName())))
-                .collect(Collectors.toList());
+                        && !m.getName().equalsIgnoreCase("Keybinds")) {
+                    active.add(m);
+                }
+            }
 
-        if (active.isEmpty()) return;
+            active.sort((m1, m2) -> Integer.compare(CustomFont.REGULAR.getStringWidth(m2.getName()), CustomFont.REGULAR.getStringWidth(m1.getName())));
+
+            List<ArrayListItem> items = new ArrayList<>(active.size());
+            int maxW = 0;
+            for (Module mod : active) {
+                String title = mod.getName();
+                String cat = showCat ? " [" + mod.getCategory().getDisplayName() + "]" : "";
+                int titleW = CustomFont.REGULAR.getStringWidth(title);
+                int catW = showCat ? CustomFont.SMALL.getStringWidth(cat) : 0;
+                int itemW = titleW + catW + 20;
+                if (itemW > maxW) maxW = itemW;
+                items.add(new ArrayListItem(mod, title, cat, titleW, catW, itemW));
+            }
+            cachedArrayList = items;
+            cachedMaxItemW = maxW;
+        }
+
+        if (cachedArrayList.isEmpty()) return;
 
         int itemH = activeModulesMod.getHudHeight().getValue().intValue();
         int radius = itemH / 2;
@@ -231,28 +296,14 @@ public class HudOverlay {
         int screenWidth = client.getWindow().getScaledWidth();
         int screenHeight = client.getWindow().getScaledHeight();
 
-        boolean showCat = activeModulesMod.getShowCategory().getValue();
-
-        int maxItemW = 0;
-        for (Module mod : active) {
-            String title = mod.getName();
-            String cat = showCat ? " [" + mod.getCategory().getDisplayName() + "]" : "";
-            int w = CustomFont.REGULAR.getStringWidth(title) + (showCat ? CustomFont.SMALL.getStringWidth(cat) : 0) + 20;
-            if (w > maxItemW) maxItemW = w;
-        }
-
-        int totalH = active.size() * (itemH + 3);
+        int maxItemW = cachedMaxItemW;
+        int totalH = cachedArrayList.size() * (itemH + 3);
         int alX = HudPositionManager.getInstance().getArrayListX(screenWidth, maxItemW);
         int alY = HudPositionManager.getInstance().getArrayListY(screenHeight, totalH);
 
-        for (int i = 0; i < active.size(); i++) {
-            Module mod = active.get(i);
-            String title = mod.getName();
-            String cat = showCat ? " [" + mod.getCategory().getDisplayName() + "]" : "";
-
-            int titleW = CustomFont.REGULAR.getStringWidth(title);
-            int catW = showCat ? CustomFont.SMALL.getStringWidth(cat) : 0;
-            int itemW = titleW + catW + 20;
+        for (int i = 0; i < cachedArrayList.size(); i++) {
+            ArrayListItem item = cachedArrayList.get(i);
+            int itemW = item.itemW();
 
             int x = alX + (maxItemW - itemW);
             int y = alY + i * (itemH + 3);
@@ -265,10 +316,10 @@ public class HudOverlay {
             GlassRenderer.drawRoundedOutline(context, x, y, itemW, itemH, radius, theme.getCardBorder(time), 0x0EFFFFFF);
 
             // Название модуля
-            CustomFont.REGULAR.drawString(context, title, x + 7, y + textY, theme.isLight() ? 0xFF0F172A : itemColor);
-            if (showCat) {
+            CustomFont.REGULAR.drawString(context, item.title(), x + 7, y + textY, theme.isLight() ? 0xFF0F172A : itemColor);
+            if (showCat && !item.cat().isEmpty()) {
                 int catY = y + (itemH - CustomFont.SMALL.getFontHeight()) / 2;
-                CustomFont.SMALL.drawString(context, cat, x + 7 + titleW, catY, theme.getTextDim());
+                CustomFont.SMALL.drawString(context, item.cat(), x + 7 + item.titleW(), catY, theme.getTextDim());
             }
 
             // Точка активности справа
@@ -315,7 +366,12 @@ public class HudOverlay {
             name = target.getName().getString();
             health = target.getHealth();
             maxHealth = target.getMaxHealth();
-            donateRank = extractDonateRank(client, target);
+            if (target != lastTargetRankEntity || time - lastRankCheckTime > 1200) {
+                cachedDonateRank = extractDonateRank(client, target);
+                lastTargetRankEntity = target;
+                lastRankCheckTime = time;
+            }
+            donateRank = cachedDonateRank;
         } else {
             // Тестовые данные как на скриншоте 1
             name = "cuttthroatik";
@@ -767,12 +823,33 @@ public class HudOverlay {
 
         Theme theme = Theme.fromName(keybindsMod.getTheme().getValue());
 
-        List<Module> boundModules = ModuleManager.getInstance().getModules().stream()
-                .filter(m -> m.getKey() > 0)
-                .filter(m -> !keybindsMod.getOnlyActive().getValue() || m.isEnabled())
-                .collect(Collectors.toList());
+        List<Module> allModules = ModuleManager.getInstance().getModules();
+        boolean onlyActive = keybindsMod.getOnlyActive().getValue();
+        int currentHash = onlyActive ? 1 : 0;
+        for (int i = 0; i < allModules.size(); i++) {
+            Module m = allModules.get(i);
+            if (m.getKey() > 0) {
+                currentHash = 31 * currentHash + m.getName().hashCode() + m.getKey() + (m.isEnabled() ? 1000 : 0);
+            }
+        }
 
-        if (boundModules.isEmpty() && !isChatOpen) {
+        if (currentHash != lastKeybindsHash || time - lastKeybindsUpdate > 300 || cachedKeybindEntries.isEmpty()) {
+            lastKeybindsHash = currentHash;
+            lastKeybindsUpdate = time;
+
+            List<KeybindEntry> entries = new ArrayList<>();
+            for (Module m : allModules) {
+                if (m.getKey() > 0 && (!onlyActive || m.isEnabled())) {
+                    String keyStr = getKeyName(m.getKey());
+                    int keyW = CustomFont.BOLD.getStringWidth(keyStr) + 8;
+                    entries.add(new KeybindEntry(m.getName(), keyStr, m.isEnabled(), keyW));
+                }
+            }
+            cachedKeybindEntries = entries;
+        }
+
+        List<KeybindEntry> entries = cachedKeybindEntries;
+        if (entries.isEmpty() && !isChatOpen) {
             return;
         }
 
@@ -784,7 +861,7 @@ public class HudOverlay {
                 new KeybindPreview("Brightness", "K", false)
         );
 
-        int count = !boundModules.isEmpty() ? boundModules.size() : previews.size();
+        int count = !entries.isEmpty() ? entries.size() : previews.size();
 
         int width = 125;
         int headerH = 24;
@@ -810,20 +887,19 @@ public class HudOverlay {
 
         int startY = y + headerH;
 
-        if (!boundModules.isEmpty()) {
-            for (int i = 0; i < boundModules.size(); i++) {
-                Module mod = boundModules.get(i);
+        if (!entries.isEmpty()) {
+            for (int i = 0; i < entries.size(); i++) {
+                KeybindEntry entry = entries.get(i);
                 int rowY = startY + i * rowH;
 
-                boolean active = mod.isEnabled();
+                boolean active = entry.enabled();
                 int textColor = active ? theme.getText() : theme.getTextDim();
 
                 // Имя модуля
-                CustomFont.BOLD.drawString(context, mod.getName(), x + 8, rowY + 5, textColor);
+                CustomFont.BOLD.drawString(context, entry.name(), x + 8, rowY + 5, textColor);
 
                 // Пилл клавиши
-                String keyStr = getKeyName(mod.getKey());
-                int pillW = CustomFont.BOLD.getStringWidth(keyStr) + 8;
+                int pillW = entry.keyWidth();
                 int pillX = x + width - pillW - 6;
                 int pillY = rowY + 3;
 
@@ -831,7 +907,7 @@ public class HudOverlay {
                 int pillBorder = active ? theme.getCardBorder(time) : (theme.isLight() ? 0x2094A3B8 : 0x12FFFFFF);
 
                 GlassRenderer.drawGlassPill(context, pillX, pillY, pillW, 14, pillBg, pillBorder);
-                CustomFont.BOLD.drawCenteredString(context, keyStr, pillX + pillW / 2.0f, pillY + 3, textColor);
+                CustomFont.BOLD.drawCenteredString(context, entry.keyStr(), pillX + pillW / 2.0f, pillY + 3, textColor);
             }
         } else {
             // Превью-режим

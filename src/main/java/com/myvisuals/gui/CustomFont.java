@@ -32,8 +32,11 @@ public class CustomFont {
 
     private final Font font;
     private final Identifier textureId;
-    private final int atlasSize = 2048;
+    private final int atlasSize = 1024;
     private final Map<Character, Glyph> glyphMap = new HashMap<>();
+    private static final int FAST_TABLE_SIZE = 1200;
+    private final Glyph[] fastGlyphs = new Glyph[FAST_TABLE_SIZE];
+    private final Map<String, Integer> widthCache = new HashMap<>(256);
     private int fontHeight = 16;
     private NativeImage nativeImage;
     private boolean textureRegistered = false;
@@ -45,9 +48,12 @@ public class CustomFont {
 
         try {
             Font baseFont = null;
-            java.io.InputStream rawStream = CustomFont.class.getResourceAsStream("/assets/myvisuals/font/golos_text.ttf");
+            java.io.InputStream rawStream = CustomFont.class.getResourceAsStream("/assets/myvisuals/font/comic_sans.ttf");
             if (rawStream == null) {
-                rawStream = CustomFont.class.getResourceAsStream("/assets/myvisuals/font/GolosText.ttf");
+                rawStream = CustomFont.class.getResourceAsStream("/assets/myvisuals/font/ComicSansMS.ttf");
+            }
+            if (rawStream == null) {
+                rawStream = CustomFont.class.getResourceAsStream("/assets/myvisuals/font/comic.ttf");
             }
             if (rawStream != null) {
                 try (java.io.InputStream stream = rawStream) {
@@ -59,20 +65,20 @@ public class CustomFont {
             }
 
             if (baseFont == null) {
-                baseFont = new Font("Golos Text", Font.PLAIN, 18);
-                if (!baseFont.getFamily().toLowerCase().contains("golos")) {
-                    baseFont = new Font("Segoe UI", Font.PLAIN, 18);
-                    if (!baseFont.getFamily().equalsIgnoreCase("Segoe UI")) {
+                baseFont = new Font("Comic Sans MS", Font.PLAIN, 18);
+                if (!baseFont.getFamily().toLowerCase().contains("comic")) {
+                    baseFont = new Font("Comic Sans", Font.PLAIN, 18);
+                    if (!baseFont.getFamily().toLowerCase().contains("comic")) {
                         baseFont = new Font(Font.SANS_SERIF, Font.PLAIN, 18);
                     }
                 }
             }
 
-            // Компактные утонченные размеры со сглаживанием 2x HiDPI
-            REGULAR = new CustomFont(baseFont.deriveFont(Font.PLAIN, 13.0f * SCALE), "regular");
-            BOLD = new CustomFont(baseFont.deriveFont(Font.BOLD, 13.0f * SCALE), "bold");
-            TITLE = new CustomFont(baseFont.deriveFont(Font.BOLD, 16.5f * SCALE), "title");
-            SMALL = new CustomFont(baseFont.deriveFont(Font.PLAIN, 10.5f * SCALE), "small");
+            // Идеальные пропорции Comic Sans MS со сглаживанием 2x HiDPI
+            REGULAR = new CustomFont(baseFont.deriveFont(Font.PLAIN, 12.5f * SCALE), "regular");
+            BOLD = new CustomFont(baseFont.deriveFont(Font.BOLD, 12.5f * SCALE), "bold");
+            TITLE = new CustomFont(baseFont.deriveFont(Font.BOLD, 15.5f * SCALE), "title");
+            SMALL = new CustomFont(baseFont.deriveFont(Font.PLAIN, 10.0f * SCALE), "small");
 
             initialized = true;
         } catch (Exception e) {
@@ -91,7 +97,7 @@ public class CustomFont {
         Graphics2D g2d = image.createGraphics();
 
         g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-        g2d.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_LCD_HRGB);
+        g2d.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
         g2d.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
         g2d.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
         g2d.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
@@ -142,7 +148,11 @@ public class CustomFont {
                 g2d.drawString(String.valueOf(c), curX, curY + metrics.getAscent());
             }
 
-            glyphMap.put(c, new Glyph(curX, curY, w, h, w));
+            Glyph g = new Glyph(curX, curY, w, h, w);
+            glyphMap.put(c, g);
+            if (c < FAST_TABLE_SIZE) {
+                fastGlyphs[c] = g;
+            }
             curX += w + 8;
         }
 
@@ -173,6 +183,8 @@ public class CustomFont {
 
                 MinecraftClient.getInstance().getTextureManager().registerTexture(textureId, texture);
                 textureRegistered = true;
+                nativeImage.close();
+                nativeImage = null;
             } catch (Throwable ignored) {
             }
         }
@@ -403,7 +415,7 @@ public class CustomFont {
     }
 
     public void drawString(DrawContext context, String text, float x, float y, int color) {
-        if (text == null || text.isEmpty()) return;
+        if (text == null || text.isEmpty() || (color & 0xFF000000) == 0) return;
         ensureTexture();
         if (!textureRegistered) return;
 
@@ -412,7 +424,7 @@ public class CustomFont {
         matrices.translate(x, y);
         matrices.scale(1.0f / SCALE, 1.0f / SCALE);
 
-        float curX = 0;
+        int curX = 0;
         int currentColor = color;
 
         for (int i = 0; i < text.length(); i++) {
@@ -445,16 +457,16 @@ public class CustomFont {
                 continue;
             }
 
-            Glyph glyph = glyphMap.get(c);
+            Glyph glyph = (c < FAST_TABLE_SIZE) ? fastGlyphs[c] : glyphMap.get(c);
             if (glyph == null) {
-                glyph = glyphMap.get('?');
+                glyph = fastGlyphs['?'];
                 if (glyph == null) continue;
             }
 
             context.drawTexture(
                     RenderPipelines.GUI_TEXTURED,
                     textureId,
-                    (int) Math.round(curX),
+                    curX,
                     0,
                     (float) glyph.x(),
                     (float) glyph.y(),
@@ -472,8 +484,8 @@ public class CustomFont {
     }
 
     public void drawStringWithShadow(DrawContext context, String text, float x, float y, int color) {
-        int shadowColor = (color & 0xFF000000) != 0 ? 0x55000000 : 0x00000000;
-        drawString(context, text, x + 0.6f, y + 0.6f, shadowColor);
+        if (text == null || text.isEmpty() || (color & 0xFF000000) == 0) return;
+        drawString(context, text, x + 0.6f, y + 0.6f, 0x55000000);
         drawString(context, text, x, y, color);
     }
 
@@ -489,21 +501,28 @@ public class CustomFont {
 
     public int getStringWidth(String text) {
         if (text == null || text.isEmpty()) return 0;
-        float width = 0;
+        Integer cached = widthCache.get(text);
+        if (cached != null) return cached;
+
+        int width = 0;
         for (int i = 0; i < text.length(); i++) {
             char c = text.charAt(i);
             if (c == '§' && i + 1 < text.length()) {
                 i++;
                 continue;
             }
-            Glyph glyph = glyphMap.get(c);
+            Glyph glyph = (c < FAST_TABLE_SIZE) ? fastGlyphs[c] : glyphMap.get(c);
             if (glyph != null) {
                 width += glyph.advance();
             } else {
-                width += 8 * SCALE;
+                width += (int) (8 * SCALE);
             }
         }
-        return (int) Math.ceil(width / SCALE);
+        int result = (int) Math.ceil(width / SCALE);
+        if (widthCache.size() < 1024) {
+            widthCache.put(text, result);
+        }
+        return result;
     }
 
     public int getFontHeight() {

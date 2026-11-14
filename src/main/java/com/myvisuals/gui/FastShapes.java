@@ -9,6 +9,31 @@ import net.minecraft.client.gui.DrawContext;
  */
 public class FastShapes {
 
+    private static final int[][] CUTS_CACHE = new int[65][];
+
+    static {
+        for (int r = 0; r <= 64; r++) {
+            CUTS_CACHE[r] = computeCuts(r);
+        }
+    }
+
+    private static int[] getCuts(int radius) {
+        if (radius >= 0 && radius <= 64) {
+            return CUTS_CACHE[radius];
+        }
+        return computeCuts(radius);
+    }
+
+    private static int[] computeCuts(int radius) {
+        int[] cuts = new int[radius + 1];
+        for (int i = 0; i <= radius; i++) {
+            float dy = (radius - 0.5f) - i;
+            float dx = (float) Math.sqrt(Math.max(0, radius * radius - dy * dy));
+            cuts[i] = Math.max(0, (int) Math.round(radius - dx));
+        }
+        return cuts;
+    }
+
     /**
      * Скругленный прямоугольник / овал (Pill):
      * Заполняет фигуру сплошными непрерывными горизонтальными полосами по точному радиусу дуги.
@@ -25,28 +50,42 @@ public class FastShapes {
         int r = radius;
         int[] cuts = getCuts(r);
 
-        // Верхняя скругленная часть
-        for (int i = 0; i < r; i++) {
+        // Верхняя скругленная часть с батчингом строк одинаковой ширины
+        int i = 0;
+        while (i < r) {
             int cut = cuts[i];
+            int startY = i;
+            while (i + 1 < r && cuts[i + 1] == cut) {
+                i++;
+            }
+            int spanH = i - startY + 1;
             int rowW = width - cut * 2;
             if (rowW > 0) {
-                context.fill(x + cut, y + i, x + width - cut, y + i + 1, color);
+                context.fill(x + cut, y + startY, x + width - cut, y + startY + spanH, color);
             }
+            i++;
         }
 
-        // Центральная часть во всю ширину (только если высота больше диаметра, т.е. не идеальный овал)
+        // Центральная часть во всю ширину
         if (height > r * 2) {
             context.fill(x, y + r, x + width, y + height - r, color);
         }
 
-        // Нижняя скругленная часть
-        for (int i = 0; i < r; i++) {
+        // Нижняя скругленная часть с батчингом строк одинаковой ширины
+        i = 0;
+        while (i < r) {
             int cut = cuts[r - 1 - i];
-            int rowW = width - cut * 2;
-            int rowY = y + height - r + i;
-            if (rowW > 0) {
-                context.fill(x + cut, rowY, x + width - cut, rowY + 1, color);
+            int startY = i;
+            while (i + 1 < r && cuts[r - 1 - (i + 1)] == cut) {
+                i++;
             }
+            int spanH = i - startY + 1;
+            int rowW = width - cut * 2;
+            int rowY = y + height - r + startY;
+            if (rowW > 0) {
+                context.fill(x + cut, rowY, x + width - cut, rowY + spanH, color);
+            }
+            i++;
         }
     }
 
@@ -55,6 +94,10 @@ public class FastShapes {
      */
     public static void drawRoundedGradientRect(DrawContext context, int x, int y, int width, int height, int radius, int colorTop, int colorBottom) {
         if (width <= 0 || height <= 0) return;
+        if (colorTop == colorBottom) {
+            drawRoundedRect(context, x, y, width, height, radius, colorTop);
+            return;
+        }
         radius = Math.min(radius, Math.min(width / 2, height / 2));
         if (radius <= 0) {
             context.fillGradient(x, y, x + width, y + height, colorTop, colorBottom);
@@ -102,27 +145,35 @@ public class FastShapes {
      * Непрерывный замкнутый контур скругления / овала (100% герметичный, без дыр и без точек).
      */
     public static void drawRoundedOutline(DrawContext context, int x, int y, int width, int height, int radius, int colorTop, int colorBottom) {
-        if (width <= 0 || height <= 0) return;
+        if (width <= 0 || height <= 0 || ((colorTop & 0xFF000000) == 0 && (colorBottom & 0xFF000000) == 0)) return;
         radius = Math.min(radius, Math.min(width / 2, height / 2));
         if (radius <= 0) {
-            context.fill(x, y, x + width, y + 1, colorTop);
-            context.fill(x, y + height - 1, x + width, y + height, colorBottom);
-            context.fillGradient(x, y + 1, x + 1, y + height - 1, colorTop, colorBottom);
-            context.fillGradient(x + width - 1, y + 1, x + width, y + height - 1, colorTop, colorBottom);
+            if (colorTop == colorBottom) {
+                context.fill(x, y, x + width, y + 1, colorTop);
+                context.fill(x, y + height - 1, x + width, y + height, colorBottom);
+                context.fill(x, y + 1, x + 1, y + height - 1, colorTop);
+                context.fill(x + width - 1, y + 1, x + width, y + height - 1, colorTop);
+            } else {
+                context.fill(x, y, x + width, y + 1, colorTop);
+                context.fill(x, y + height - 1, x + width, y + height, colorBottom);
+                context.fillGradient(x, y + 1, x + 1, y + height - 1, colorTop, colorBottom);
+                context.fillGradient(x + width - 1, y + 1, x + width, y + height - 1, colorTop, colorBottom);
+            }
             return;
         }
 
         int r = radius;
         int[] cuts = getCuts(r);
+        boolean solid = (colorTop == colorBottom);
         int maxH = Math.max(1, height - 1);
 
-        // 1. Верхняя шапка (соединяет дуги слева и справа)
+        // 1. Верхняя шапка
         int topCut = cuts[0];
         if (width > topCut * 2) {
             context.fill(x + topCut, y, x + width - topCut, y + 1, colorTop);
         }
 
-        // 2. Верхние скругления (непрерывные отрезки без единого разрыва)
+        // 2. Верхние скругления
         for (int i = 1; i < r; i++) {
             int prevCut = cuts[i - 1];
             int curCut = cuts[i];
@@ -131,23 +182,25 @@ public class FastShapes {
             int leftStart = Math.min(curCut, nextCut);
             int leftEnd = Math.max(curCut + 1, prevCut);
 
-            float t = (float) i / maxH;
-            int c = lerpColor(colorTop, colorBottom, t);
+            int c = solid ? colorTop : lerpColor(colorTop, colorBottom, (float) i / maxH);
 
-            // Левая дуга
             context.fill(x + leftStart, y + i, x + leftEnd, y + i + 1, c);
-            // Правая дуга
             context.fill(x + width - leftEnd, y + i, x + width - leftStart, y + i + 1, c);
         }
 
-        // 3. Вертикальные боковые полосы (только если высота больше диаметра)
+        // 3. Вертикальные боковые полосы
         if (height > r * 2) {
-            float tTop = (float) r / maxH;
-            float tBottom = (float) (height - r) / maxH;
-            int midTop = lerpColor(colorTop, colorBottom, tTop);
-            int midBottom = lerpColor(colorTop, colorBottom, tBottom);
-            context.fillGradient(x, y + r, x + 1, y + height - r, midTop, midBottom);
-            context.fillGradient(x + width - 1, y + r, x + width, y + height - r, midTop, midBottom);
+            if (solid) {
+                context.fill(x, y + r, x + 1, y + height - r, colorTop);
+                context.fill(x + width - 1, y + r, x + width, y + height - r, colorTop);
+            } else {
+                float tTop = (float) r / maxH;
+                float tBottom = (float) (height - r) / maxH;
+                int midTop = lerpColor(colorTop, colorBottom, tTop);
+                int midBottom = lerpColor(colorTop, colorBottom, tBottom);
+                context.fillGradient(x, y + r, x + 1, y + height - r, midTop, midBottom);
+                context.fillGradient(x + width - 1, y + r, x + width, y + height - r, midTop, midBottom);
+            }
         }
 
         // 4. Нижние скругления
@@ -160,12 +213,9 @@ public class FastShapes {
             int leftEnd = Math.max(curCut + 1, prevCut);
 
             int rowY = y + height - 1 - i;
-            float t = (float) (height - 1 - i) / maxH;
-            int c = lerpColor(colorTop, colorBottom, t);
+            int c = solid ? colorBottom : lerpColor(colorTop, colorBottom, (float) (height - 1 - i) / maxH);
 
-            // Левая дуга
             context.fill(x + leftStart, rowY, x + leftEnd, rowY + 1, c);
-            // Правая дуга
             context.fill(x + width - leftEnd, rowY, x + width - leftStart, rowY + 1, c);
         }
 
@@ -174,19 +224,6 @@ public class FastShapes {
         if (width > botCut * 2) {
             context.fill(x + botCut, y + height - 1, x + width - botCut, y + height, colorBottom);
         }
-    }
-
-    /**
-     * Предрасчет точных смещений дуги окружности
-     */
-    private static int[] getCuts(int radius) {
-        int[] cuts = new int[radius + 1];
-        for (int i = 0; i <= radius; i++) {
-            float dy = (radius - 0.5f) - i;
-            float dx = (float) Math.sqrt(Math.max(0, radius * radius - dy * dy));
-            cuts[i] = Math.max(0, (int) Math.round(radius - dx));
-        }
-        return cuts;
     }
 
     /**
@@ -218,10 +255,10 @@ public class FastShapes {
      */
     public static void drawGlow(DrawContext context, int x, int y, int width, int height, int radius, int glowColor, float intensity) {
         if (width <= 0 || height <= 0 || intensity <= 0.01f) return;
-        int steps = 3;
+        int steps = 2;
         for (int i = steps; i >= 1; i--) {
             int spread = i * 2;
-            float factor = (1.0f - (float) i / (steps + 1)) * Math.clamp(intensity, 0.05f, 1.0f) * 0.35f;
+            float factor = (1.0f - (float) i / (steps + 1)) * Math.clamp(intensity, 0.05f, 1.0f) * 0.4f;
             int c = modifyAlpha(glowColor, factor);
             drawRoundedOutline(context, x - spread, y - spread, width + spread * 2, height + spread * 2, radius + spread, c, c);
         }
