@@ -45,13 +45,15 @@ public class CustomFont {
 
         try {
             Font baseFont = null;
-            try (java.io.InputStream is = CustomFont.class.getResourceAsStream("/assets/myvisuals/font/GolosText.ttf")) {
-                if (is != null) {
-                    baseFont = Font.createFont(Font.TRUETYPE_FONT, is);
+            java.io.InputStream rawStream = CustomFont.class.getResourceAsStream("/assets/myvisuals/font/golos_text.ttf");
+            if (rawStream == null) {
+                rawStream = CustomFont.class.getResourceAsStream("/assets/myvisuals/font/GolosText.ttf");
+            }
+            if (rawStream != null) {
+                try (java.io.InputStream stream = rawStream) {
+                    baseFont = Font.createFont(Font.TRUETYPE_FONT, stream);
                     GraphicsEnvironment.getLocalGraphicsEnvironment().registerFont(baseFont);
                 }
-            } catch (Exception ex) {
-                ex.printStackTrace();
             }
 
             if (baseFont == null) {
